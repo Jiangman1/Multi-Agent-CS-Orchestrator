@@ -1,0 +1,20 @@
+{
+  "name": "yunqiao-customer-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "云桥电商客服后端工程骨架：模块化单体 API 与独立图执行 Worker，目录划分见《电商客服多 Agent 架构评审与模块集成设计》第 02 章。",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --watch api/server.ts",
+    "start": "node api/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

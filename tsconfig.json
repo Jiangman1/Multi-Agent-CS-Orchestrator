@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": [
+    "api/**/*.ts",
+    "domain/**/*.ts",
+    "workflow/**/*.ts",
+    "agents/**/*.ts",
+    "adapters/**/*.ts",
+    "storage/**/*.ts",
+    "platform/**/*.ts",
+    "tests/**/*.ts"
+  ],
+  "exclude": ["node_modules", "web", "output"]
+}

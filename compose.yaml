@@ -1,0 +1,22 @@
+# 本地开发数据库。启动：docker compose up -d
+# 表结构与迁移脚本由 storage/ 负责，架构评审阶段尚未提供。
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: yunqiao-postgres
+    environment:
+      POSTGRES_USER: yunqiao
+      POSTGRES_PASSWORD: yunqiao
+      POSTGRES_DB: yunqiao
+    ports:
+      - "5432:5432"
+    volumes:
+      - yunqiao-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yunqiao -d yunqiao"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  yunqiao-pgdata:
