@@ -1,0 +1,345 @@
+openapi: 3.0.3
+info:
+  title: 电商客服多 Agent 公共接口
+  version: 1.0.0-draft
+  description: 设计草案，非已部署 API。示例标识均为虚构值。继承原设计 /api 路径；生产须 TLS。写申请受理不等于退款到账。
+security:
+  - bearerAuth: []
+paths:
+  /api/chat:
+    post:
+      operationId: createChatTask
+      summary: 受理消息并创建异步任务
+      description: 同一租户、主体、操作、资源及提交键下，同体返回首次受理回执；异体返回 409。父任务及会话须在同一授权范围。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatInput'}
+            example: {message: 请核实订单 O-17 的退款申请}
+      responses:
+        '202':
+          description: 已持久化受理，可查询任务；重放不创建新任务
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ack'}
+              example: {task_id: t_17, conversation_id: c_8, status: queued, trace_id: tr_1}
+        '409': {$ref: '#/components/responses/Conflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/tasks/{task_id}:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    get:
+      operationId: getTask
+      summary: 获取授权范围内的任务快照与事件游标
+      responses:
+        '200':
+          description: 同事务快照；不含图内部 State
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Task'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/tasks/{task_id}/stream:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    get:
+      operationId: streamTaskEvents
+      summary: 订阅授权任务的 SSE，断线不取消任务
+      description: 未给游标从保留窗口起点发送；推荐先 GET 快照后指定游标。只发 seq 大于游标的帧；落在历史缺口返回 410，超前返回 409。终态帧送达后关闭。客户端按 seq 去重，漏号重新取快照。认证在流开启前完成，过期须重新认证，服务端撤权时中止订阅。
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          schema: {type: string, pattern: '^(0|[1-9][0-9]*)$'}
+      responses:
+        '200':
+          description: SSE 的 id 为十进制 seq，event 为六种事件名之一，data 为 TaskEvent JSON；注释帧为心跳。
+          content:
+            text/event-stream:
+              schema: {type: string}
+              example: |+
+                id: 12
+                event: approval_required
+                data: {"schema_version":"1.0","task_id":"t_17","seq":12,"ts":"2026-12-22T07:20:00Z","stage":"approval","payload":{"approval_id":"ap_9"}}
+
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+        default: {$ref: '#/components/responses/Error'}
+      x-event-data-schema: {$ref: '#/components/schemas/TaskEvent'}
+  /api/approvals:
+    get:
+      operationId: listApprovals
+      summary: 按审批人可见范围列出审批单
+      parameters:
+        - {name: status, in: query, schema: {$ref: '#/components/schemas/ApprovalStatus'}}
+        - {name: cursor, in: query, schema: {type: string}, description: 不透明游标，绑定身份、筛选条件及排序}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: 按创建时间、审批单 ID 倒序；无剩余项时 next_cursor 为 null
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Approval'}}
+                  next_cursor: {type: string, nullable: true}
+        default: {$ref: '#/components/responses/Error'}
+  /api/approvals/{approval_id}:
+    parameters:
+      - $ref: '#/components/parameters/ApprovalId'
+    get:
+      operationId: getApproval
+      summary: 查询已公开审批单的只读快照；仅本人或授权审批人
+      responses:
+        '200': {$ref: '#/components/responses/ApprovalOk'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/approvals/{approval_id}/decision:
+    parameters:
+      - $ref: '#/components/parameters/ApprovalId'
+    post:
+      operationId: decideApproval
+      summary: 在有效期内提交决定，原子更新 pending 状态并安排恢复
+      description: 服务端核角色、资源范围、版本和有效期，默认禁止自审。200 不代表退款成功。同键同体鉴权后重放原回执优先于版本检查；以新键重复决定返回冲突。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DecisionInput'}
+            example: {decision: approved, version: 2, comment: 已核对申请}
+      responses:
+        '200': {$ref: '#/components/responses/ApprovalOk'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/approvals/{approval_id}/withdraw:
+    parameters:
+      - $ref: '#/components/parameters/ApprovalId'
+    post:
+      operationId: withdrawApproval
+      summary: 申请人撤回自己尚未处理的审批单
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, reason]
+              properties:
+                version: {type: integer, minimum: 1}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {$ref: '#/components/responses/ApprovalOk'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/Hidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/tickets/{ticket_id}:
+    get:
+      operationId: getTicket
+      summary: 查询转人工工单的面客状态
+      parameters:
+        - {name: ticket_id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: 已验证工单可见性
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket_id, task_id, status, category]
+                properties:
+                  ticket_id: {type: string}
+                  task_id: {type: string}
+                  status: {type: string, enum: [open, in_progress, resolved, closed]}
+                  category: {type: string}
+        '404': {$ref: '#/components/responses/Hidden'}
+        default: {$ref: '#/components/responses/Error'}
+  /health:
+    get:
+      operationId: checkReadiness
+      security: []
+      summary: 就绪探针，无内部依赖地址
+      responses:
+        '200':
+          description: 可安全接单，或仅非关键依赖降级
+          content:
+            application/json:
+              schema: {type: object, required: [status], properties: {status: {type: string, enum: [ready, degraded]}}}
+        '503':
+          description: 核心依赖不可用，不受理新任务
+          content:
+            application/json:
+              schema: {type: object, required: [status], properties: {status: {type: string, enum: [not_ready]}}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  parameters:
+    TaskId: {name: task_id, in: path, required: true, schema: {type: string}}
+    ApprovalId: {name: approval_id, in: path, required: true, schema: {type: string}}
+    IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}, description: 同一意图重试复用原键，不作为资金动作业务幂等键}
+  responses:
+    ApprovalOk:
+      description: 已授权的审批详情，敏感字段按角色脱敏
+      content: {application/json: {schema: {$ref: '#/components/schemas/Approval'}}}
+    Hidden:
+      description: 资源不存在或在当前主体可见范围外
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Forbidden:
+      description: 缺少功能角色、超审批额度或不允许自审
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Conflict:
+      description: VERSION_CONFLICT、STATE_CONFLICT、IDEMPOTENCY_CONFLICT 或 CURSOR_AHEAD；获取最新快照，禁止盲重试
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Gone:
+      description: CURSOR_EXPIRED 或 APPROVAL_EXPIRED；读取当前快照
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Error:
+      description: 统一错误。如 400/422 参数错、401 未认证、403 无功能权限、404 范围外、429 限流或 503 暂不可用。429/503 可附 Retry-After。
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  schemas:
+    ChatInput:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: {type: string, minLength: 1, maxLength: 4000}
+        conversation_id: {type: string}
+        parent_task_id: {type: string, description: 澄清续问的新任务可引用原已结束任务}
+    Ack:
+      type: object
+      required: [task_id, conversation_id, status, trace_id]
+      properties:
+        task_id: {type: string}
+        conversation_id: {type: string}
+        status: {type: string, enum: [queued]}
+        trace_id: {type: string}
+    TaskStatus: {type: string, enum: [queued, running, awaiting_approval, reconciling, completed, handed_off, failed]}
+    Task:
+      type: object
+      required: [task_id, conversation_id, status, last_event_id, resolution, evidence]
+      properties:
+        task_id: {type: string}
+        conversation_id: {type: string}
+        status: {$ref: '#/components/schemas/TaskStatus'}
+        resolution: {type: string, nullable: true, enum: [answered, partial, needs_info, application_accepted, action_declined, rejected, expired, withdrawn, manual_handoff, failed, null]}
+        last_event_id: {type: integer, format: int64, minimum: 0}
+        answer: {type: string, description: 仅供展示，不能触发动作}
+        evidence: {type: array, items: {$ref: '#/components/schemas/Evidence'}}
+        approval_id: {type: string, description: awaiting_approval 时必有}
+        ticket_id: {type: string, description: handed_off 时必有}
+        failure_code: {type: string, description: failed 时必有}
+        branches: {type: array, description: 当前步骤的面客进度投影，断线后用快照覆盖本地状态, items: {$ref: '#/components/schemas/StepView'}}
+    StepView:
+      type: object
+      required: [step_id, branch, status]
+      properties:
+        step_id: {type: string}
+        branch: {type: string, enum: [order, logistics, knowledge, risk]}
+        status: {type: string, enum: [queued, running, ok, no_result, retryable_error, fatal_error, partial]}
+    Evidence:
+      type: object
+      required: [evidence_id, doc_version, chunk_id, source]
+      properties:
+        evidence_id: {type: string}
+        doc_version: {type: string}
+        chunk_id: {type: string}
+        source: {type: string, description: 面客可读且已授权的来源标签}
+        effective_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time, nullable: true}
+    ApprovalStatus: {type: string, enum: [pending, approved, rejected, expired, withdrawn]}
+    FrozenAction:
+      type: object
+      required: [order_id, action_type, impact, policy_version]
+      description: 资金类动作必有 amount_minor 与 currency，二者同时出现；客户端不得在决策时修改。
+      properties:
+        order_id: {type: string}
+        action_type: {type: string, enum: [refund_application, compensation, reprice, cancel_order, key_field_change]}
+        amount_minor: {type: integer, format: int64, minimum: 0}
+        currency: {type: string, pattern: '^[A-Z]{3}$', example: CNY}
+        impact: {type: string}
+        policy_version: {type: string}
+    Approval:
+      type: object
+      required: [approval_id, task_id, status, version, action, risk_reason, applicant_ref, expires_at, evidence, snapshot_hash]
+      properties:
+        approval_id: {type: string}
+        task_id: {type: string}
+        status: {$ref: '#/components/schemas/ApprovalStatus'}
+        version: {type: integer, minimum: 1}
+        action: {$ref: '#/components/schemas/FrozenAction'}
+        risk_reason: {type: string}
+        applicant_ref: {type: string}
+        snapshot_hash: {type: string}
+        reviewer_ref: {type: string}
+        decided_at: {type: string, format: date-time}
+        comment: {type: string}
+        expires_at: {type: string, format: date-time}
+        evidence: {type: array, items: {$ref: '#/components/schemas/Evidence'}}
+    DecisionInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [decision, version]
+          properties:
+            decision: {type: string, enum: [approved]}
+            version: {type: integer, minimum: 1}
+            comment: {type: string, maxLength: 500}
+        - type: object
+          additionalProperties: false
+          required: [decision, version, comment]
+          properties:
+            decision: {type: string, enum: [rejected]}
+            version: {type: integer, minimum: 1}
+            comment: {type: string, minLength: 1, maxLength: 500}
+    Error:
+      type: object
+      required: [code, message, retryable, trace_id]
+      properties:
+        code: {type: string, example: VERSION_CONFLICT}
+        message: {type: string, example: 审批已更新，请刷新}
+        retryable: {type: boolean}
+        trace_id: {type: string}
+    TaskEvent:
+      type: object
+      required: [schema_version, task_id, seq, ts, stage, payload]
+      description: event 名在 SSE event 行。按下方映射选择 payload，禁止额外敏感字段。
+      properties:
+        schema_version: {type: string, enum: ['1.0']}
+        task_id: {type: string}
+        seq: {type: integer, format: int64, minimum: 1}
+        ts: {type: string, format: date-time}
+        stage: {type: string}
+        payload: {type: object, description: 按 x-payload-by-event 选择，不返回内部提示词或检查点}
+      x-payload-by-event:
+        plan:
+          type: object
+          required: [steps]
+          properties: {steps: {type: array, items: {$ref: '#/components/schemas/StepView'}}}
+        agent_started: {$ref: '#/components/schemas/StepView'}
+        agent_done: {$ref: '#/components/schemas/StepView'}
+        approval_required:
+          type: object
+          required: [approval_id]
+          properties: {approval_id: {type: string}}
+        done:
+          type: object
+          required: [status, resolution]
+          properties: {status: {type: string, enum: [completed, handed_off]}, resolution: {type: string}}
+        error:
+          type: object
+          required: [status, code]
+          properties: {status: {type: string, enum: [failed]}, code: {type: string}}

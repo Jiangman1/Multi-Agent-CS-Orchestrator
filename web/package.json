@@ -1,0 +1,8 @@
+{
+  "name": "yunqiao-service-desk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "本地客服前端演示，无需构建，打开 index.html 使用；仅测试依赖 jsdom。",
+  "scripts": { "test": "node --test tests/desk.test.cjs", "build": "node standalone.cjs" },
+  "devDependencies": { "jsdom": "26.1.0" }
+}

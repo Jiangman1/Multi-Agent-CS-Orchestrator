@@ -1,0 +1,103 @@
+openapi: 3.0.3
+info:
+  title: 云桥客服主动转人工 · 增量契约
+  version: 1.1.0-draft
+  description: 与原 v1 订单任务、审批及工单查询接口配套。当前为设计建议，未连接服务端。演示模式不发请求。
+security:
+  - bearer: []
+paths:
+  /api/conversations/{conversation_id}/handoff:
+    post:
+      operationId: requestHumanHandoff
+      summary: 原子转入人工队列；不表示坐席已接管
+      description: >-
+        服务端先验证租户、操作者权限、会话与任务关联。以租户、会话、任务和操作为业务去重范围，同一开放交接最多一张工单。
+        鉴权后优先按同键同体重放；同键异体冲突。按版本比较并更新接待模式、取消未发 AI 消息、创建或复用工单，同事务写审计及消息发件箱。
+        AI 投递前复核会话代次，迟到结果不可对客发送。保留未决审批和对账，不覆盖处理中资金任务、不变更审批决定。
+        交接快照只存授权下可读的历史引用。若普通任务走 handed_off 终态，附 ticket_id；不可回退已结束任务。
+        网络超时不能视为转接成功，先查会话接待快照或同键重放，禁止换键重复提交；401/403 失败不在前端模拟成功。
+      parameters:
+        - {$ref: '#/components/parameters/Conversation'}
+        - {$ref: '#/components/parameters/Key'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [task_id, version, reason]
+              properties:
+                task_id: {type: string}
+                version: {type: integer, minimum: 1}
+                reason: {type: string, enum: [operator_requested, customer_requested, evidence_insufficient]}
+      responses:
+        '200': {$ref: '#/components/responses/Snapshot'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/conversations/{conversation_id}/routing:
+    get:
+      operationId: getRouting
+      summary: 重连或转接回包丢失时查询权威接待状态，结合原 GET /api/tickets/{ticket_id} 回查
+      parameters:
+        - {$ref: '#/components/parameters/Conversation'}
+      responses:
+        '200': {$ref: '#/components/responses/Snapshot'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/tickets/{ticket_id}/claim:
+    post:
+      summary: 在服务端确认坐席在线、可领取该队列后按版本独占认领，身份取自登录态
+      operationId: claimTicket
+      parameters:
+        - {name: ticket_id, in: path, required: true, schema: {type: string}}
+        - {$ref: '#/components/parameters/Key'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: {type: integer, minimum: 1, description: 接待快照版本号}
+      responses:
+        '200': {$ref: '#/components/responses/Snapshot'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Conversation: {name: conversation_id, in: path, required: true, schema: {type: string}}
+    Key: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+  responses:
+    Snapshot:
+      description: 已持久化的会话接待状态；wait 对应工单 open，human 对应 in_progress；与原任务状态独立。
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [conversation_id, task_id, mode, version, ticket_id, trace_id]
+            properties:
+              conversation_id: {type: string}
+              task_id: {type: string}
+              mode: {type: string, enum: [ai, wait, human, closed]}
+              version: {type: integer, minimum: 1}
+              ticket_id: {type: string, nullable: true, description: wait 或 human 必有}
+              trace_id: {type: string}
+    Conflict:
+      description: 版本冲突、已被领取或幂等冲突；请查接待快照
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    Error:
+      description: 401 未认证、403 无角色、404 范围外、422 参数错误、429 限流或 503 暂不可用
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+  schemas:
+    Error:
+      type: object
+      required: [code, message, retryable, trace_id]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        retryable: {type: boolean}
+        trace_id: {type: string}

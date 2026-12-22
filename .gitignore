@@ -1,0 +1,37 @@
+# 环境与密钥（不要提交）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# JavaScript / 前端
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# 日志、系统文件与临时文件
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# 交付中间产物（生成的离线预览与源码包随交付保留，不跟踪）
+output/*/
+output/*.zip
