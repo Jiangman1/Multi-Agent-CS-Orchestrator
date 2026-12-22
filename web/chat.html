@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>云桥电商客服 · AI 智能客服</title>
+    <script>
+      // When served by backend at /chat, assets live under /web/src; when opened as a file, use relative src/.
+      (function () {
+        var base = (location.protocol === 'http:' || location.protocol === 'https:') ? '/web/src/' : 'src/';
+        ['tokens.css', 'chat.css'].forEach(function (name) {
+          var l = document.createElement('link');
+          l.rel = 'stylesheet';
+          l.href = base + name;
+          document.head.appendChild(l);
+        });
+        var sc = document.createElement('script');
+        sc.src = base + 'chat.js';
+        document.head.appendChild(sc);
+      })();
+    </script>
+  </head>
+  <body>
+    <header class="chat-top">
+      <div class="chat-brand">
+        <span class="logo" aria-hidden="true">桥</span>
+        <div>
+          <h1>云桥电商 · 智能客服</h1>
+          <p id="connState" class="conn" role="status">离线示例模式</p>
+        </div>
+      </div>
+      <div class="chat-top-actions">
+        <button id="btnSettings" type="button" class="ghost" aria-expanded="false" aria-controls="settingsPanel">连接设置</button>
+        <button id="btnReset" type="button" class="ghost">新对话</button>
+      </div>
+    </header>
+
+    <section id="settingsPanel" class="settings" hidden aria-label="连接设置">
+      <label>后端地址
+        <input id="apiBase" type="url" placeholder="http://127.0.0.1:8088" autocomplete="off" />
+      </label>
+      <label>登录令牌（Bearer，本地联调令牌）
+        <input id="apiToken" type="password" placeholder="由 python -m backend.scripts.local_token 生成" autocomplete="off" />
+      </label>
+      <div class="settings-actions">
+        <button id="btnConnect" type="button" class="primary">连接后端</button>
+        <button id="btnDisconnect" type="button" class="ghost">切回离线示例</button>
+        <span id="connHint" class="hint"></span>
+      </div>
+    </section>
+
+    <main class="chat-shell">
+      <section class="chat-panel" aria-label="聊天窗口">
+        <div id="messages" class="messages" role="log" aria-live="polite"></div>
+
+        <div id="progress" class="progress" hidden>
+          <span class="dot" aria-hidden="true"></span>
+          <span id="progressText">正在处理…</span>
+          <span id="progressBranches" class="branches"></span>
+        </div>
+
+        <form id="chatForm" class="composer" autocomplete="off">
+          <label class="sr-only" for="messageInput">输入消息</label>
+          <textarea id="messageInput" rows="1" maxlength="4000" placeholder="例如：查一下订单 O-202612200000 的物流" required></textarea>
+          <button id="btnSend" type="submit" class="primary">发送</button>
+        </form>
+        <p class="disclaimer">回答仅依据已核实信息与政策；涉及退款等售后申请需人工审核，是否受理以业务回执为准。请勿发送密码、完整卡号等敏感信息。</p>
+      </section>
+    </main>
+
+    <dialog id="ticketDialog" aria-labelledby="ticketTitle">
+      <h2 id="ticketTitle">已转接人工客服</h2>
+      <p id="ticketBody"></p>
+      <form method="dialog"><button class="primary">知道了</button></form>
+    </dialog>
+
+    <div id="toast" role="status" aria-live="polite"></div>
+    <noscript>请启用 JavaScript 使用智能客服。</noscript>
+  </body>
+</html>
