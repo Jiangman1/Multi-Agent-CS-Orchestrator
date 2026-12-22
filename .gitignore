@@ -15,6 +15,13 @@ venv/
 .ruff_cache/
 .coverage
 htmlcov/
+# 本地联调运行库（保留生成示例库）
+backend/data/
+*.sqlite3-wal
+*.sqlite3-shm
+# 污染备份/临时数据库不入库，仅保留干净演示库 database/data/desk_demo.sqlite3
+database/data/desk_demo.pre-smoke.sqlite3*
+output/
 
 # JavaScript / 前端
 node_modules/
@@ -35,3 +42,54 @@ Thumbs.db
 # 交付中间产物（生成的离线预览与源码包随交付保留，不跟踪）
 output/*/
 output/*.zip
+
+# 项目无关文件：个人笔记、素材、操作系统备份、设计稿和压缩归档
+*.md
+!README.md
+notes/
+personal/
+*.docx
+*.xlsx
+*.pptx
+*.bak
+*~
+*.swp
+*.orig
+*.swo
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+assets-local/
+screenshots/
+!docs/screenshots/
+design/
+*.fig
+*.psd
+*.sketch
+
+# AI / Agent 协作痕迹与本地会话产物
+.workbuddy-ai/
+.codebuddy*/
+.claude/
+.cursor/
+.aider*
+.gemini/
+copilot-instructions.md
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.copilot/
+.ai/
+ai/
+prompt-history/
+chat-history/
+citations/
+generated/
+artifacts/
+*.prompt.md
+*.chat.json
+*.transcript.*
+*.trace.json
+*.diff.patch

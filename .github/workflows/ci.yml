@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install backend deps
+        run: pip install -r backend/requirements.txt
+      - name: Run backend tests
+        run: |
+          python -m unittest backend.tests.test_agent_layer -q
+          python -m unittest backend.tests.test_api -q
+          python -m unittest discover -s database/tests -q
+      - name: Real TCP smoke
+        run: python -m backend.scripts.check_runtime
